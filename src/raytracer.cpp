@@ -22,10 +22,6 @@
 crossings_t &
 ray_cache_t::operator () (double x0, double x1, unsigned direct)
 {
-
-  int rank;
-  MPI_Comm_rank (MPI_COMM_WORLD, &rank);
-
   static crossings_t cr_t;
 
   static std::array<double, 2> start_point;
@@ -40,9 +36,7 @@ ray_cache_t::operator () (double x0, double x1, unsigned direct)
   else if (it0 != rays[direct].end () && it0->second.init == 0) {
     count_new++;
     count_new_dir[direct]++;
-
-    if (rank == 0)
-      compute_ns_inters (it0->second);
+    compute_ns_inters (it0->second);
   } else {
     // create a new ray
     crossings_t tmp;
@@ -50,8 +44,7 @@ ray_cache_t::operator () (double x0, double x1, unsigned direct)
     tmp.point[1] = x1;
     tmp.dir = direct;
 
-    if (rank == 0)
-      compute_ns_inters (tmp);
+    compute_ns_inters (tmp);
 
     rays[direct][start_point] = std::move (tmp);
     cr_t = rays[direct][start_point];
@@ -65,104 +58,11 @@ ray_cache_t::operator () (double x0, double x1, unsigned direct)
 void
 ray_cache_t::fill_cache ()
 {
-  int rank, size;
-  MPI_Comm mpicomm = MPI_COMM_WORLD;
-  MPI_Comm_rank (mpicomm, &rank);
-  MPI_Comm_size (mpicomm, &size);
-
   for (unsigned idir = 0; idir < 3; ++idir) {
-    std::vector<std::array<double, 2>> rays_vector (rays_list[idir].begin (), rays_list[idir].end ()); //copy the set content inside a vector
-
-    num_req_rays[idir] = rays_vector.size (); //numb of req rays from each proc
-    MPI_Barrier (mpicomm);
-    // std::cout << "Sending " << num_req_rays[idir] << " rays requested from rank " << rank << std::endl;
-
-    std::vector<unsigned char> local_ser_rays_vec = serialize::write (rays_vector); //vector of char for the rays_vector
-    std::vector<unsigned char> global_ser_rays_vec; //vector with all the rays from all proc
-
-    int ser_rays_len = local_ser_rays_vec.size (); //length of each vect of char
-    int global_ser_rays_len; //variable with total number of rays (sum all the proc rays)
-
-    auto proc_ser_rays_len = std::make_unique<int[]> (size);
-    auto proc_num_req_rays = std::make_unique<int[]> (size);
-    auto displ_ser_rays_vec = std::make_unique<int[]> (size);
-    auto cum_rays_vec = std::make_unique<int[]> (size);
-
-
-    std::vector<unsigned char> global_ser_map; //vector of char for the map of rank 0
-    std::vector<unsigned char> local_ser_map; //vector of char for the local map to send to each rank
-
-    int global_ser_map_len;
-    int local_ser_map_len;
-
-    auto proc_ser_map_len = std::make_unique<int[]> (size);
-    auto displ_ser_map = std::make_unique<int[]> (size);
-
-
-    MPI_Reduce (&ser_rays_len, &global_ser_rays_len, 1, MPI_INT, MPI_SUM, 0, mpicomm); //fill global_ser_rays_len
-
-    MPI_Gather (&ser_rays_len, 1, MPI_INT, proc_ser_rays_len.get (), 1, MPI_INT, 0, mpicomm); //fill proc_ser_rays_len
-    MPI_Gather (&num_req_rays[idir], 1, MPI_INT, proc_num_req_rays.get (), 1, MPI_INT, 0, mpicomm); //fill proc_num_req_rays
-
-    if (rank == 0) {
-      for (int i = 1; i < size; i++) {
-        displ_ser_rays_vec[i] = displ_ser_rays_vec[i-1] + proc_ser_rays_len[i-1];
-        cum_rays_vec[i] = cum_rays_vec[i-1] + proc_num_req_rays[i];
-      }
-
-      global_ser_rays_vec.resize (global_ser_rays_len);
+    num_req_rays[idir] = static_cast<int> (rays_list[idir].size ());
+    for (const auto& ray : rays_list[idir]) {
+      (*this) (ray[0], ray[1], idir);
     }
-
-    // Send the requested rays to rank 0
-    MPI_Gatherv (&local_ser_rays_vec[0], ser_rays_len, MPI_CHAR, &global_ser_rays_vec[0],
-                 proc_ser_rays_len.get (), displ_ser_rays_vec.get (), MPI_CHAR, 0, mpicomm);
-
-    std::map<std::array<double, 2>, crossings_t, map_compare> local_req_rays_map;
-
-    if (rank == 0) {
-      // Transform the char rays in vector<array<double,2>>
-      serialize::read (global_ser_rays_vec, rays_vector);
-      //std::copy (rays_vector.begin (), rays_vector.end (),
-      //std::inserter(rays_list[idir], rays_list[idir].begin ())); //copy the req rays in a set, to avoid repetitions in for loop
-
-      // Add the rays to rank 0 map:
-      //for (auto it = rays_list[idir].begin (); it != rays_list[idir].end (); it ++)
-      //crossings_t & ct = (*this)((*it)[0], (*it)[1]);
-
-      for (int i = 1; i < size; i++) {
-        local_req_rays_map.clear ();
-
-        std::transform (rays_vector.begin () + cum_rays_vec[i-1],
-                        rays_vector.begin () + cum_rays_vec[i],
-                        std::inserter (local_req_rays_map, end (local_req_rays_map)),
-        [this,idir] (std::array<double,2> arr) {
-          return (std::pair<std::array<double,2>, crossings_t> (arr, (*this) (arr[0], arr[1],idir)));
-        }); //return ((this->rays).find(arr));
-
-        local_ser_map = write_map (local_req_rays_map);
-        proc_ser_map_len[i] = local_ser_map.size ();
-        global_ser_map.insert (global_ser_map.end (), local_ser_map.begin (), local_ser_map.end ());
-        displ_ser_map[i] = displ_ser_map[i-1] + proc_ser_map_len[i-1];
-      }
-
-      global_ser_map_len = global_ser_map.size ();
-
-    }
-
-    MPI_Scatter (proc_ser_map_len.get (), 1, MPI_INT, &local_ser_map_len, 1, MPI_INT, 0, mpicomm);
-
-    local_ser_map.resize (local_ser_map_len);
-    MPI_Scatterv (&global_ser_map[0], proc_ser_map_len.get (), displ_ser_map.get (), MPI_CHAR,
-                  &local_ser_map[0], local_ser_map_len, MPI_CHAR, 0, mpicomm);
-
-    if (rank != 0) {
-      local_req_rays_map.clear ();
-      read_map (local_ser_map, local_req_rays_map);
-      (this->rays)[idir].insert (local_req_rays_map.begin (), local_req_rays_map.end ());
-    }
-
-    //MPI_Barrier (mpicomm);
-    // std::cout << "Rays created in rank " << rank << std::endl;
   }
 }
 

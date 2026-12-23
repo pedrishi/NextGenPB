@@ -1,4 +1,4 @@
-# NextGenPB 
+# NextGenPB Lite
 -----------  
 Copyright (C) 2021-2025 Vincenzo Di Florio
 
@@ -12,8 +12,8 @@ the terms of the GNU/GPL licence v3
 # Overview
 ----------
 
-**NextGenPB** is a high-performance solver for the linearized Poisson–Boltzmann equation (PBE), built on an adaptive octree mesh.
-It efficiently computes electrostatic potentials in heterogeneous dielectric media using a flexible, hierarchical discretization scheme.
+**NextGenPB Lite** is a pip-installable, single-node build of **NextGenPB**, a high-performance solver for the linearized Poisson–Boltzmann equation (PBE) built on an adaptive octree mesh.
+Compared to the full HPC build, **NextGenPB Lite** removes **MUMPS**, **Octave**, and **MPI**, using the **LIS** iterative solver and VTK (`.vtu`) output exclusively.
 
 The equation solved is:
 
@@ -23,6 +23,54 @@ $$
 $$
 
 on a rectangular domain.
+
+# Installation
+--------------
+
+### System Prerequisites (Ubuntu / Debian)
+
+Building from source requires a C/C++17 toolchain, CMake, zlib, and NanoShaper's C++ dependencies (CGAL, Boost, GMP, MPFR, TBB):
+
+```bash
+sudo apt-get install -y \
+  build-essential cmake zlib1g-dev \
+  libcgal-dev libboost-thread-dev libboost-system-dev libboost-filesystem-dev \
+  libgmp-dev libmpfr-dev libtbb-dev
+```
+
+`p4est` (built with `--disable-mpi`), `LIS` (built without MPI), and `NanoShaper` are downloaded and compiled automatically during `pip install`.
+
+### Pip Install
+
+```bash
+pip install .
+```
+
+# Usage
+-------
+
+### Command-Line Interface (`ngpb-lite`)
+
+```bash
+ngpb-lite --prmfile data/options.prm --pqrfile data/UNITSPHERE.pqr
+```
+
+### Python API
+
+```python
+from nextgenpb_lite import PBOptions, run
+
+options = PBOptions(
+    scale=2.0,
+    ionic_strength=0.145,
+    calc_energy=2,
+    potential_map=1,
+)
+result = run("data/UNITSPHERE.pqr", options=options, omp_num_threads=1)
+print("Polarization energy [kT]:", result.polarization_energy)
+print("Direct ionic energy [kT]:", result.direct_ionic_energy)
+print("Generated files:", result.output_files)
+```
 
 # Documentation & Tutorials
 ---

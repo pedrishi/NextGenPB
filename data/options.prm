@@ -117,7 +117,7 @@ calc_coulombic = 1    # 0 = No calculation of Coulombic energy
 
 # Output options:
 atoms_write   = 0     # 1 = write potential at atom centers, 0 = don't
-map_type      = vtu   # Output format: 'vtu' (for ParaView, vtk binary), 'oct' (Octbin internal format)
+map_type      = vtu   # Output format: 'vtu' (for ParaView, vtk binary)
 potential_map = 0     # 1 = write full potential map to file
 eps_map       = 0     # 1 = write dielectric (epsilon) map to file
 surf_write    = 0     # 1 = write potential on the molecular surface
@@ -156,8 +156,7 @@ number_of_threads = 1         # Number of CPU threads for NanoShaper
 [algorithm]
 
 # Linear solver backend:
-# 'mumps' = direct solver (stable but memory intensive)
-# 'lis'   = iterative solver (recommended for large problems)
+# 'lis' = iterative solver (only backend in NextGenPB Lite)
 linear_solver = lis
 
 # Solver options string (used by LIS library):

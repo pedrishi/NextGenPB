@@ -1,0 +1,111 @@
+"""End-to-end tests for the pip-installed nextgenpb-lite package."""
+
+from __future__ import annotations
+
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+import nextgenpb_lite
+from nextgenpb_lite import PBOptions, get_binary_path, parse_output, run
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+DATA_DIR = REPO_ROOT / "data"
+
+
+def test_binary_exists_and_has_no_mpi_mumps_octave() -> None:
+    binary = get_binary_path()
+    assert binary.is_file()
+
+    if shutil.which("ldd"):
+        ldd_out = subprocess.check_output(["ldd", str(binary)], text=True).lower()
+        for forbidden in ("libmpi", "libmumps", "libdmumps", "liboctave", "liboctinterp"):
+            assert forbidden not in ldd_out, f"Unexpected linkage to {forbidden}:\n{ldd_out}"
+
+
+def test_cli_entrypoint_runs_unitsphere(tmp_path: Path) -> None:
+    exe = shutil.which("ngpb-lite")
+    assert exe is not None, "ngpb-lite console script not found on PATH"
+
+    proc = subprocess.run(
+        [
+            exe,
+            "--prmfile",
+            str(DATA_DIR / "options.prm"),
+            "--pqrfile",
+            str(DATA_DIR / "UNITSPHERE.pqr"),
+        ],
+        cwd=str(tmp_path),
+        env={"OMP_NUM_THREADS": "1", "PATH": "/usr/bin:/bin"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    parsed = parse_output(proc.stdout)
+    assert parsed["num_atoms"] == 7
+    assert parsed["net_charge"] == pytest.approx(1.0)
+    assert parsed["flux_charge"] == pytest.approx(1.0, rel=1e-4)
+    assert parsed["polarization_energy"] == pytest.approx(-136.61, abs=0.5)
+
+
+def test_python_api_unitsphere_with_outputs(tmp_path: Path) -> None:
+    opts = PBOptions(
+        scale=2.0,
+        calc_energy=2,
+        calc_coulombic=1,
+        atoms_write=1,
+        potential_map=1,
+        eps_map=1,
+    )
+    res = run(
+        DATA_DIR / "UNITSPHERE.pqr",
+        options=opts,
+        workdir=tmp_path,
+        omp_num_threads=1,
+    )
+    assert res.returncode == 0
+    assert res.num_atoms == 7
+    assert res.net_charge == pytest.approx(1.0)
+    assert res.flux_charge == pytest.approx(1.0, rel=1e-4)
+    assert res.polarization_energy == pytest.approx(-136.61, abs=0.5)
+    assert res.direct_ionic_energy == pytest.approx(-0.635, abs=0.05)
+    assert "potential_map" in res.output_files
+    assert "eps_map" in res.output_files
+    assert "phi_on_atoms" in res.output_files
+    assert res.output_files["potential_map"].stat().st_size > 0
+    assert res.output_files["eps_map"].stat().st_size > 0
+    assert res.output_files["phi_on_atoms"].stat().st_size > 0
+
+
+def test_mumps_solver_is_rejected(tmp_path: Path) -> None:
+    prm = tmp_path / "mumps.prm"
+    prm.write_text(
+        PBOptions().to_prm().replace("linear_solver = lis", "linear_solver = mumps"),
+        encoding="utf-8",
+    )
+    res = run(
+        DATA_DIR / "UNITSPHERE.pqr",
+        prm_file=prm,
+        workdir=tmp_path,
+        omp_num_threads=1,
+        check=False,
+    )
+    assert res.returncode != 0
+    assert "supports only 'lis'" in res.stderr
+
+
+def test_python_api_1ccm(tmp_path: Path) -> None:
+    opts = PBOptions(scale=1.0, calc_energy=2, calc_coulombic=0)
+    res = run(
+        DATA_DIR / "1CCM.pqr",
+        options=opts,
+        workdir=tmp_path,
+        omp_num_threads=1,
+    )
+    assert res.returncode == 0
+    assert res.num_atoms == 642
+    assert res.polarization_energy is not None and res.polarization_energy < 0.0
+    assert res.timings

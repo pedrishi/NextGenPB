@@ -22,9 +22,7 @@
 
 #include <bim_distributed_vector.h>
 #include <quad_operators_3d.h>
-#include <mumps_class.h>
-#include <lis_class.h>
-// #include <lis_class_distributed.h>
+#include <lis.h>
 
 #include <cmath>
 #include <cstdio>
@@ -38,8 +36,7 @@
 void
 poisson_boltzmann::create_mesh ()
 {
-  int rank;
-  MPI_Comm_rank (mpicomm, &rank);
+  const int rank = 0;
 
   double eps_out = 4.0*pi*e_0*e_out*kb*T*Angs/ (e*e); //adim e_out
   double C_0 = 1.0e3*N_av*ionic_strength; //Bulk concentration of monovalent species
@@ -768,8 +765,6 @@ poisson_boltzmann::levelsetfun (double x, double y, double z)
 double
 poisson_boltzmann::is_in_ns_surf (ray_cache_t & ray_cache, double x, double y, double z, int dir)
 {
-  int rank;
-  MPI_Comm_rank (mpicomm, &rank);
   double x1 = x;
   double x2 = y;
   double x3 = z;
@@ -786,13 +781,6 @@ poisson_boltzmann::is_in_ns_surf (ray_cache_t & ray_cache, double x, double y, d
 
   crossings_t & ct = ray_cache (x1, x2, dir);
 
-  if (!ct.init && rank != 0) {
-    std::array<double, 2> ray = {x1, x2};
-    ray_cache.rays[dir].erase (ray);
-    return -1.;
-  }
-
-
   int i = 0;
 
   if (ct.inters.size () == 0 || x3 < ct.inters[i])
@@ -808,8 +796,7 @@ poisson_boltzmann::is_in_ns_surf (ray_cache_t & ray_cache, double x, double y, d
 int
 poisson_boltzmann::parse_options (int argc, char **argv)
 {
-  int rank;
-  MPI_Comm_rank (mpicomm, &rank);
+  const int rank = 0;
 
   GetPot g (argc, argv);
 
@@ -1177,25 +1164,6 @@ poisson_boltzmann::read_atoms_from_class ()
 }
 
 void
-poisson_boltzmann::broadcast_vectors ()
-{
-  int size_vec = charge_atoms.size ();
-  MPI_Bcast (&size_vec, 1, MPI_INT, 0, MPI_COMM_WORLD);
-
-  // Ogni processo alloca il vettore
-  pos_atoms.resize (size_vec);
-  charge_atoms.resize (size_vec);
-  r_atoms.resize (size_vec);
-  index_atoms.resize (size_vec);
-
-  // Effettuare il broadcast del vettore
-  MPI_Bcast (pos_atoms.data (), size_vec * 3, MPI_DOUBLE, 0, MPI_COMM_WORLD);
-  MPI_Bcast (charge_atoms.data (), size_vec, MPI_DOUBLE, 0, MPI_COMM_WORLD);
-  MPI_Bcast (r_atoms.data (), size_vec, MPI_DOUBLE, 0, MPI_COMM_WORLD);
-  MPI_Bcast (index_atoms.data (), size_vec, MPI_INT, 0, MPI_COMM_WORLD);
-}
-
-void
 poisson_boltzmann::write_atoms_to_pqr (std::basic_ostream<char> &outputfile)
 {
   int Atom_number = 1;
@@ -1488,14 +1456,9 @@ poisson_boltzmann::is_in_ref (const NS::Atom& i,
 void
 poisson_boltzmann::refine_surface (ray_cache_t & ray_cache)
 {
-  int rank, size;
-  MPI_Comm_size (mpicomm, &size);
-  MPI_Comm_rank (mpicomm, &rank);
-
-  int num_cycles = 2;
-
-  if (size == 1 || surf_type_num == 2)
-    num_cycles = 1;
+  const int rank = 0;
+  const int size = 1;
+  const int num_cycles = 1;
 
   int coars_ref_cycles = (maxlevel - unilevel) > (unilevel - minlevel) ? (maxlevel - unilevel) : (unilevel - minlevel);
 
@@ -1579,7 +1542,6 @@ poisson_boltzmann::refine_surface (ray_cache_t & ray_cache)
           }
         }
 
-        MPI_Barrier (mpicomm);
         ray_cache.fill_cache ();
       }
 
@@ -1714,7 +1676,6 @@ poisson_boltzmann::refine_surface (ray_cache_t & ray_cache)
           }
         }
 
-        MPI_Barrier (mpicomm);
         ray_cache.fill_cache ();
       }
 
@@ -1770,8 +1731,6 @@ poisson_boltzmann::refine_surface (ray_cache_t & ray_cache)
 double
 poisson_boltzmann::is_in_ns_surf_stern (ray_cache_t & ray_cache, double x, double y, double z, int dir)
 {
-  int rank;
-  MPI_Comm_rank (mpicomm, &rank);
   double x1 = x;
   double x2 = y;
   double x3 = z;
@@ -1787,12 +1746,6 @@ poisson_boltzmann::is_in_ns_surf_stern (ray_cache_t & ray_cache, double x, doubl
   }
 
   crossings_t & ct = ray_cache (x1, x2, dir);
-
-  if (!ct.init && rank != 0) {
-    std::array<double, 2> ray = {x1, x2};
-    ray_cache.rays[dir].erase (ray);
-    return -1.;
-  }
 
   int i = 0;
   int sign = 1;
@@ -1813,10 +1766,8 @@ poisson_boltzmann::is_in_ns_surf_stern (ray_cache_t & ray_cache, double x, doubl
 void
 poisson_boltzmann::create_markers (ray_cache_t & ray_cache)
 {
-
-  int size, rank;
-  MPI_Comm_size (mpicomm, &size);
-  MPI_Comm_rank (mpicomm, &rank);
+  const int size = 1;
+  const int rank = 0;
 
   double eps_in = 4.0*pi*e_0*e_in*kb*T*Angs/ (e*e); //adim e_in
   double eps_out = 4.0*pi*e_0*e_out*kb*T*Angs/ (e*e); //adim e_out
@@ -1833,19 +1784,13 @@ poisson_boltzmann::create_markers (ray_cache_t & ray_cache)
     this->reaction.assign (tmsh.num_local_quadrants (), eps_out*k2);
   }
 
-  // markn = std::make_unique<distributed_vector> (tmsh.num_owned_nodes ());
-  // markn->get_owned_data ().assign (tmsh.num_owned_nodes (), 0.0); //markn = 0 -> out
-  epsilon_nodes = std::make_unique<distributed_vector> (tmsh.num_owned_nodes (),mpicomm);
+  epsilon_nodes = std::make_unique<distributed_vector> (tmsh.num_owned_nodes ());
   epsilon_nodes->get_owned_data ().assign (tmsh.num_owned_nodes (), eps_out);
 
-  reaction_nodes = std::make_unique<distributed_vector> (tmsh.num_owned_nodes (),mpicomm);
+  reaction_nodes = std::make_unique<distributed_vector> (tmsh.num_owned_nodes ());
   reaction_nodes->get_owned_data ().assign (tmsh.num_owned_nodes (), eps_out*k2);
 
-  int num_cycles = 2;
-
-  if (size == 1) {
-    num_cycles = 1;
-  }
+  int num_cycles = 1;
 
   int local_num;
 
@@ -1951,40 +1896,10 @@ poisson_boltzmann::create_markers (ray_cache_t & ray_cache)
 
     }
 
-    MPI_Barrier (mpicomm);
     ray_cache.fill_cache ();
   }
 }
 
-
-void
-poisson_boltzmann::export_tmesh (ray_cache_t & ray_cache)
-{
-  int size, rank;
-  MPI_Comm_size (mpicomm, &size);
-  MPI_Comm_rank (mpicomm, &rank);
-  bim3a_solution_with_ghosts (tmsh, (*epsilon_nodes), replace_op);
-  tmsh.octbin_export ("eps_map_0", (*epsilon_nodes));
-}
-
-void
-poisson_boltzmann::export_potential_map (ray_cache_t & ray_cache)
-{
-  int size, rank;
-  MPI_Comm_size (mpicomm, &size);
-  MPI_Comm_rank (mpicomm, &rank);
-  tmsh.octbin_export ("potential_map_0", (*phi));
-}
-
-void
-poisson_boltzmann::export_marked_tmesh ()
-{
-  tmsh.octbin_export_quadrant (markerfilename.c_str (), marker);
-
-  if (stern_layer_surf == 1) {
-    tmsh.octbin_export_quadrant ("mark_stern_0", marker_k);
-  }
-}
 
 void
 poisson_boltzmann::export_p4est ()
@@ -1995,225 +1910,10 @@ poisson_boltzmann::export_p4est ()
 
 
 void
-poisson_boltzmann::mumps_compute_electric_potential (ray_cache_t & ray_cache)
-{
-  int rank, size;
-  MPI_Comm_size (mpicomm, &size);
-  MPI_Comm_rank (mpicomm, &rank);
-
-  // if (rank == 0)
-  // std::cout << "\nStarting MUMPS solution" << std::endl;
-
-  // diffusion
-  double eps_in = 4.0*pi*e_0*e_in*kb*T*Angs/ (e*e); //adim e_in
-  double eps_out = 4.0*pi*e_0*e_out*kb*T*Angs/ (e*e); //adim e_out
-
-  /////////////////////////////////////////////////////////
-  //reactions
-  double C_0 = 1.0e3*N_av*ionic_strength; //Bulk concentration of monovalent species
-  double k2 = 2.0*C_0*Angs*Angs*e*e/ (e_0*e_out*kb*T);
-
-
-  if (size >1) {
-    bim3a_solution_with_ghosts (tmsh, *epsilon_nodes, replace_op);
-
-    if (stern_layer_surf == 0)
-      bim3a_solution_with_ghosts (tmsh, (*reaction_nodes), replace_op);
-  }
-
-
-  //////////////////////////////////////////////////////////
-  //////////////////////////////////////////////////////////
-
-  rho_fixed = std::make_unique<distributed_vector> (tmsh.num_owned_nodes (), mpicomm);
-  rho_fixed->get_owned_data ().assign (tmsh.num_owned_nodes (), 0.0);
-
-  std::unique_ptr<distributed_vector> ones =
-    std::make_unique<distributed_vector> (tmsh.num_owned_nodes (),mpicomm);
-  ones->get_owned_data ().assign (tmsh.num_owned_nodes (), 1.0);
-
-  std::vector<double> const_ones (tmsh.num_local_quadrants (), 1.0);
-
-  std::unique_ptr<distributed_vector> vol_patch =
-    std::make_unique<distributed_vector> (tmsh.num_owned_nodes (),mpicomm);
-
-  if (size >1)
-    bim3a_solution_with_ghosts (tmsh, *ones, replace_op);
-
-  bim3a_rhs (tmsh, const_ones, *ones, *vol_patch);
-
-  if (size >1)
-    vol_patch->assemble ();
-
-  // MPI_Barrier (mpicomm);
-  // auto start_rho = std::chrono::steady_clock::now ();
-
-
-  search_points ();
-
-  for (auto it = lookup_table.begin (); it!=lookup_table.end (); ++it) {
-    //linear approx:
-    double volume = (it->second.p (0, 7) - it->second.p (0, 0)) *
-                    (it->second.p (1, 7) - it->second.p (1, 0)) *
-                    (it->second.p (2, 7) - it->second.p (2, 0)); //volume
-
-
-    {
-      for (int ii = 0; ii < 8; ++ii) {
-        double weigth = std::abs ( (pos_atoms[it->first][0] - it->second.p (0, 7-ii))*
-                                   (pos_atoms[it->first][1] - it->second.p (1, 7-ii))*
-                                   (pos_atoms[it->first][2] - it->second.p (2, 7-ii))) / volume;
-
-        if (! it->second.is_hanging (ii))
-          (*rho_fixed)[it->second.gt (ii)] += charge_atoms[it->first]*4.0*pi*weigth / (*vol_patch)[it->second.gt (ii)];
-        else
-          for (int jj = 0; jj < it->second.num_parents (ii); ++jj) {
-            double denom = it->second.num_parents (ii) * (*vol_patch)[it->second.gparent (jj, ii)];
-            (*rho_fixed)[it->second.gparent (jj, ii)] += charge_atoms[it->first]*4.0*pi*weigth / denom;
-          }
-
-      }
-    }
-  }
-
-  vol_patch.reset ();
-
-  // MPI_Barrier (mpicomm);
-  // auto end_rho = std::chrono::steady_clock::now ();
-
-  // if (rank==0) {
-  // std::cout << "\nTime to calculate rho:  "
-  // << std::chrono::duration_cast<std::chrono::milliseconds> (end_rho- start_rho).count ()
-  // << " ms"
-  // <<std::endl;
-  // }
-
-  //////////////////////////////////////////////////////////////////
-  auto func_frac = [&] (tmesh_3d::quadrant_iterator& quadrant) {
-    return cube_fraction_intersection (quadrant,ray_cache);
-  };
-
-  std::unique_ptr<distributed_sparse_matrix> A =
-    std::make_unique<distributed_sparse_matrix> (mpicomm);
-  A->set_ranges (tmsh.num_owned_nodes ());
-  std::unique_ptr<distributed_vector> rhs =
-    std::make_unique<distributed_vector> (tmsh.num_owned_nodes (), mpicomm);
-
-  bim3a_laplacian_frac (tmsh, *epsilon_nodes, *A, func_frac);
-
-
-  if (stern_layer_surf == 1) { //se c'è lo stern leyer
-    bim3a_reaction (tmsh, reaction, *ones, *A);
-  } else {
-    bim3a_reaction_frac (tmsh, (*reaction_nodes), *ones, *A, func_frac);
-  }
-
-  if (size >1) {
-    bim3a_solution_with_ghosts (tmsh, *rho_fixed);
-  }
-
-  bim3a_rhs (tmsh, const_ones, *rho_fixed, *rhs);
-
-  rho_fixed.reset ();
-  reaction_nodes.reset ();
-  ones.reset ();
-  std::vector<double> ().swap (const_ones);
-  std::vector<double> ().swap (reaction);
-  std::vector<double> ().swap (marker);
-
-  // Set boundary conditions.
-  dirichlet_bcs3 bcs;
-
-  if (bc == 1) { //hom Dir bc
-    for (auto const & ibc : bcells) {
-      auto cella = ibc.first;
-      auto lato = ibc.second;
-      bcs.push_back (std::make_tuple (cella, lato,
-      [] (double x, double y, double z) {
-        return 0;
-      }));
-    }
-
-    bim3a_dirichlet_bc (tmsh, bcs, *A, *rhs);
-  }
-
-  if (bc == 2) { //coulombic Dir bc
-    for (auto const & ibc : bcells) {
-      auto cella = ibc.first;
-      auto lato = ibc.second;
-      bcs.push_back (std::make_tuple (cella, lato,
-      [&] (double x, double y, double z) {
-        return coulomb_boundary_conditions (x,y,z);
-      }));
-    }
-
-    bim3a_dirichlet_bc (tmsh, bcs, *A, *rhs);
-  }
-
-  if (bc == 3) { //analytic Dir bc for a sphere of R = 2AA and q=1
-    for (auto const & ibc : bcells) {
-      auto cella = ibc.first;
-      auto lato = ibc.second;
-      bcs.push_back (std::make_tuple (cella, lato,
-      [&] (double x, double y, double z) {
-        return analytic_solution (x,y,z);
-      }));
-    }
-
-    bim3a_dirichlet_bc (tmsh, bcs, *A, *rhs);
-  }
-
-  if (size > 1) {
-    A->assemble ();
-    rhs->assemble ();
-  }
-
-  mumps mumps_solver;
-
-  std::vector<double> vals;
-  std::vector<int> irow, jcol;
-
-  (*A).aij (vals, irow, jcol, mumps_solver.get_index_base ());
-
-  mumps_solver.set_lhs_distributed ();
-  mumps_solver.set_distributed_lhs_structure (tmsh.num_global_nodes (), irow, jcol);
-  mumps_solver.set_distributed_lhs_data (vals);
-  mumps_solver.set_rhs_distributed (*rhs);
-  rhs.reset ();
-  A.reset ();
-  std::cout << "mumps_solver.analyze () = "
-            << mumps_solver.analyze ()
-            << std::endl;
-  std::cout << "mumps_solver.factorize () = "
-            << mumps_solver.factorize ()
-            << std::endl;
-  std::cout << "mumps_solver.solve () = "
-            << mumps_solver.solve ()
-            << std::endl;
-
-  phi = std::make_unique<distributed_vector> (tmsh.num_owned_nodes ());
-  (*phi) = mumps_solver.get_distributed_solution ();
-
-  if (size > 1)
-    bim3a_solution_with_ghosts (tmsh, *phi, replace_op);
-
-  ///////
-
-  mumps_solver.cleanup ();
-}
-
-
-
-void
 poisson_boltzmann::lis_compute_electric_potential (ray_cache_t & ray_cache)
 {
-  int rank, size;
-  MPI_Comm_size (mpicomm, &size);
-  MPI_Comm_rank (mpicomm, &rank);
-
-  // if (rank == 0)
-  // std::cout << "\nStarting LIS solution" << std::endl;
-
+  const int rank = 0;
+  const int size = 1;
 
   // diffusion
   double eps_in = 4.0*pi*e_0*e_in*kb*T*Angs/ (e*e); //adim e_in
@@ -2224,40 +1924,19 @@ poisson_boltzmann::lis_compute_electric_potential (ray_cache_t & ray_cache)
   double C_0 = 1.0e3*N_av*ionic_strength; //Bulk concentration of monovalent species
   double k2 = 2.0*C_0*Angs*Angs*e*e/ (e_0*e_out*kb*T);
 
-  if (size >1) {
-    bim3a_solution_with_ghosts (tmsh, *epsilon_nodes, replace_op);
-
-    if (stern_layer_surf == 0)
-      bim3a_solution_with_ghosts (tmsh, (*reaction_nodes), replace_op);
-  }
-
-
-  //////////////////////////////////////////////////////////
-  //////////////////////////////////////////////////////////
-
-  rho_fixed = std::make_unique<distributed_vector> (tmsh.num_owned_nodes (), mpicomm);
+  rho_fixed = std::make_unique<distributed_vector> (tmsh.num_owned_nodes ());
   rho_fixed->get_owned_data ().assign (tmsh.num_owned_nodes (), 0.0);
 
   std::unique_ptr<distributed_vector> ones =
-    std::make_unique<distributed_vector> (tmsh.num_owned_nodes (),mpicomm);
+    std::make_unique<distributed_vector> (tmsh.num_owned_nodes ());
   ones->get_owned_data ().assign (tmsh.num_owned_nodes (), 1.0);
 
   std::vector<double> const_ones (tmsh.num_local_quadrants (), 1.0);
 
   std::unique_ptr<distributed_vector> vol_patch =
-    std::make_unique<distributed_vector> (tmsh.num_owned_nodes (),mpicomm);
-
-  if (size >1)
-    bim3a_solution_with_ghosts (tmsh, *ones, replace_op);
+    std::make_unique<distributed_vector> (tmsh.num_owned_nodes ());
 
   bim3a_rhs (tmsh, const_ones, *ones, *vol_patch);
-
-  if (size >1)
-    vol_patch->assemble ();
-
-  // MPI_Barrier (mpicomm);
-  // auto start_rho = std::chrono::steady_clock::now ();
-
 
   search_points ();
 
@@ -2289,28 +1968,16 @@ poisson_boltzmann::lis_compute_electric_potential (ray_cache_t & ray_cache)
 
   vol_patch.reset ();
 
-  MPI_Barrier (mpicomm);
-  auto end_rho = std::chrono::steady_clock::now ();
-
-  // if (rank==0) {
-  // std::cout << "\nTime to calculate rho : "
-  // << std::chrono::duration_cast<std::chrono::milliseconds> (end_rho- start_rho).count ()
-  // << " ms"
-  // <<std::endl;
-  // }
-
   //////////////////////////////////////////////////////////////////
   auto func_frac = [&] (tmesh_3d::quadrant_iterator& quadrant) {
     return cube_fraction_intersection (quadrant,ray_cache);
   };
 
-  // MPI_Barrier (mpicomm);
-  // auto start_matrix = std::chrono::steady_clock::now ();
   std::unique_ptr<distributed_sparse_matrix> A =
-    std::make_unique<distributed_sparse_matrix> (mpicomm);
+    std::make_unique<distributed_sparse_matrix> ();
   A->set_ranges (tmsh.num_owned_nodes ());
   std::unique_ptr<distributed_vector> rhs =
-    std::make_unique<distributed_vector> (tmsh.num_owned_nodes (), mpicomm);
+    std::make_unique<distributed_vector> (tmsh.num_owned_nodes ());
 
   bim3a_laplacian_frac (tmsh, *epsilon_nodes, *A, func_frac);
 
@@ -2386,19 +2053,6 @@ poisson_boltzmann::lis_compute_electric_potential (ray_cache_t & ray_cache)
 
   // std::cout << "\nMatrix and rhs assembled!"<< std::endl;
 
-  MPI_Barrier (mpicomm);
-  // auto end_matrix = std::chrono::steady_clock::now ();
-  // if (rank==0) {
-  // std::cout << "\nTime to calculate Matrix and rhs:  "
-  // << std::chrono::duration_cast<std::chrono::milliseconds> (end_matrix- start_matrix).count ()
-  // << " ms"
-  // <<std::endl<<std::endl;
-  // }
-
-
-  // auto start_sol = std::chrono::steady_clock::now ();
-
-
   //CSR
   std::vector<double> vals;
   std::vector<int> irow, jcol;
@@ -2407,12 +2061,11 @@ poisson_boltzmann::lis_compute_electric_potential (ray_cache_t & ray_cache)
   (*A).csr (vals, jcol, irow);
 
   // lis RHS
-  LIS_INT i, is, ie, n_rhs, ln;
+  LIS_INT i, is, ie, ln;
   LIS_VECTOR rhs_lis;
-  //n_rhs = tmsh.num_global_nodes();
-  ln = rhs->get_owned_data ().size ();
+  ln = static_cast<LIS_INT> (rhs->get_owned_data ().size ());
 
-  lis_vector_create (mpicomm, &rhs_lis);
+  lis_vector_create (LIS_COMM_WORLD, &rhs_lis);
   lis_vector_set_size (rhs_lis, ln, 0);
   lis_vector_get_range (rhs_lis, &is, &ie);
 
@@ -2422,13 +2075,11 @@ poisson_boltzmann::lis_compute_electric_potential (ray_cache_t & ray_cache)
   //cleaning of rhs
   rhs.reset ();
 
-  //lis_vector_print(rhs_lis);
   // lis PHI
   LIS_VECTOR phi_lis;
 
-  lis_vector_create (mpicomm, &phi_lis);
+  lis_vector_create (LIS_COMM_WORLD, &phi_lis);
   lis_vector_set_size (phi_lis, ln, 0);
-  //lis_vector_set_size(phi_lis, 0, n_rhs);
   lis_vector_get_range (phi_lis, &is, &ie);
 
   // lis MATRIX
@@ -2443,7 +2094,7 @@ poisson_boltzmann::lis_compute_electric_potential (ray_cache_t & ray_cache)
 
   A.reset ();
 
-  lis_matrix_create (mpicomm, &A_lis);
+  lis_matrix_create (LIS_COMM_WORLD, &A_lis);
 
   lis_matrix_set_size (A_lis, n, 0);
   ptr = &irow[0];
@@ -2469,7 +2120,7 @@ poisson_boltzmann::lis_compute_electric_potential (ray_cache_t & ray_cache)
   lis_solver_destroy (solver);
   lis_vector_destroy (rhs_lis);
 
-  phi = std::make_unique<distributed_vector> (tmsh.num_owned_nodes (), mpicomm);
+  phi = std::make_unique<distributed_vector> (tmsh.num_owned_nodes ());
 
   lis_vector_get_values (phi_lis, is, ln, phi->get_owned_data ().data ());
 
@@ -2514,16 +2165,11 @@ poisson_boltzmann::lis_compute_electric_potential (ray_cache_t & ray_cache)
 void
 poisson_boltzmann::write_potential_on_atoms_fast ()
 {
-  int rank, size;
-  MPI_Comm_rank (mpicomm, &rank);
-  MPI_Comm_size (mpicomm, &size);
-
-  std::vector<std::string> local_lines;
+  std::ofstream phi_atoms ("phi_on_atoms.txt");
 
   double phi_on_atom;
   double phi_hang_nodes = 0.0;
 
-  // Costruisci stringhe localmente
   for (auto it = lookup_table.begin(); it != lookup_table.end(); ++it) {
     phi_on_atom = 0.0;
     double volume = (it->second.p (0, 7) - it->second.p (0, 0)) *
@@ -2548,54 +2194,16 @@ poisson_boltzmann::write_potential_on_atoms_fast ()
       }
     }
 
-    std::ostringstream oss;
-    oss << std::setw (8) << index_atoms[it->first]
-        << std::fixed << std::setprecision (3)
-        << std::setw (8) << pos_atoms[it->first][0]
-        << std::setw (8) << pos_atoms[it->first][1]
-        << std::setw (8) << pos_atoms[it->first][2]
-        << std::fixed << std::setprecision (4)
-        << "  " << phi_on_atom << "\n";
-
-    local_lines.push_back (oss.str());
+    phi_atoms << std::setw (8) << index_atoms[it->first]
+              << std::fixed << std::setprecision (3)
+              << std::setw (8) << pos_atoms[it->first][0]
+              << std::setw (8) << pos_atoms[it->first][1]
+              << std::setw (8) << pos_atoms[it->first][2]
+              << std::fixed << std::setprecision (4)
+              << "  " << phi_on_atom << "\n";
   }
 
-  // Serializzazione delle stringhe
-  std::string local_data;
-
-  for (const auto& line : local_lines)
-    local_data += line;
-
-  int local_size = local_data.size();
-  std::vector<int> all_sizes (size);
-
-  MPI_Gather (&local_size, 1, MPI_INT, all_sizes.data(), 1, MPI_INT, 0, mpicomm);
-
-  std::vector<int> displs (size);
-  std::string global_data;
-
-  if (rank == 0) {
-    int total_size = 0;
-
-    for (int i = 0; i < size; ++i) {
-      displs[i] = total_size;
-      total_size += all_sizes[i];
-    }
-
-    global_data.resize (total_size);
-  }
-
-  MPI_Gatherv (local_data.data(), local_size, MPI_CHAR,
-               rank == 0 ? &global_data[0] : nullptr,
-               all_sizes.data(), displs.data(), MPI_CHAR,
-               0, mpicomm);
-
-  // Solo rank 0 scrive sul file
-  if (rank == 0) {
-    std::ofstream phi_atoms ("phi_on_atoms.txt");
-    phi_atoms << global_data;
-    phi_atoms.close();
-  }
+  phi_atoms.close();
 }
 
 // void
@@ -3065,11 +2673,7 @@ poisson_boltzmann::getTriangles (int cubeindex,
 void
 poisson_boltzmann::energy (ray_cache_t & ray_cache)
 {
-  int rank;
-  MPI_Comm_rank (mpicomm, &rank);
-
-  if (rank == 0)
-    std::cout << "\n================ [ Electrostatic Energy ] =================\n";
+  std::cout << "\n================ [ Electrostatic Energy ] =================\n";
 
 
   double eps_in = 4.0*pi*e_0*e_in*kb*T*Angs/ (e*e); //adim e_in
@@ -3303,25 +2907,7 @@ poisson_boltzmann::energy (ray_cache_t & ray_cache)
     energy_react = 0.5*second_int - first_int*constant_react;
   }
 
-
-
-  if (rank == 0) {
-    MPI_Reduce (MPI_IN_PLACE, &charge_pol, 1, MPI_DOUBLE, MPI_SUM, 0,
-                mpicomm);
-    MPI_Reduce (MPI_IN_PLACE, &energy_pol, 1, MPI_DOUBLE, MPI_SUM, 0,
-                mpicomm);
-    MPI_Reduce (MPI_IN_PLACE, &energy_react, 1, MPI_DOUBLE, MPI_SUM, 0,
-                mpicomm);
-  } else {
-    MPI_Reduce (&charge_pol, &charge_pol, 1, MPI_DOUBLE, MPI_SUM, 0,
-                mpicomm);
-    MPI_Reduce (&energy_pol, &energy_pol, 1, MPI_DOUBLE, MPI_SUM, 0,
-                mpicomm);
-    MPI_Reduce (&energy_react, &energy_react, 1, MPI_DOUBLE, MPI_SUM, 0,
-                mpicomm);
-  }
-
-  if (rank == 0) {
+  {
     constexpr int label_width = 50;
     constexpr int precision = 16;
 
@@ -3360,11 +2946,7 @@ poisson_boltzmann::energy (ray_cache_t & ray_cache)
 void
 poisson_boltzmann::energy_fast (ray_cache_t & ray_cache)
 {
-  int rank;
-  MPI_Comm_rank (mpicomm, &rank);
-
-  if (rank == 0)
-    std::cout << "\n================ [ Electrostatic Energy ] =================\n";
+  std::cout << "\n================ [ Electrostatic Energy ] =================\n";
 
 
   double eps_in = 4.0*pi*e_0*e_in*kb*T*Angs/ (e*e); //adim e_in
@@ -3592,24 +3174,8 @@ poisson_boltzmann::energy_fast (ray_cache_t & ray_cache)
     energy_react = 0.5*second_int - first_int*constant_react;
   }
 
-  if (rank == 0) {
-    MPI_Reduce (MPI_IN_PLACE, &charge_pol, 1, MPI_DOUBLE, MPI_SUM, 0,
-                mpicomm);
-    MPI_Reduce (MPI_IN_PLACE, &energy_pol, 1, MPI_DOUBLE, MPI_SUM, 0,
-                mpicomm);
-    MPI_Reduce (MPI_IN_PLACE, &energy_react, 1, MPI_DOUBLE, MPI_SUM, 0,
-                mpicomm);
-  } else {
-    MPI_Reduce (&charge_pol, &charge_pol, 1, MPI_DOUBLE, MPI_SUM, 0,
-                mpicomm);
-    MPI_Reduce (&energy_pol, &energy_pol, 1, MPI_DOUBLE, MPI_SUM, 0,
-                mpicomm);
-    MPI_Reduce (&energy_react, &energy_react, 1, MPI_DOUBLE, MPI_SUM, 0,
-                mpicomm);
-  }
-
   // Print the result
-  if (rank == 0) {
+  {
     constexpr int label_width = 50;
     constexpr int precision = 16;
 
@@ -3648,10 +3214,6 @@ poisson_boltzmann::energy_fast (ray_cache_t & ray_cache)
 void
 poisson_boltzmann::write_potential_on_surface (ray_cache_t & ray_cache)
 {
-  int rank, size;
-  MPI_Comm_rank (MPI_COMM_WORLD, &rank);
-  MPI_Comm_size (MPI_COMM_WORLD, &size);
-
   const double eps_in = 4.0 * pi * e_0 * e_in * kb * T * Angs / (e * e);
   const double eps_out = 4.0 * pi * e_0 * e_out * kb * T * Angs / (e * e);
   const double C_0 = 1.0e3 * N_av * ionic_strength;
@@ -3794,44 +3356,18 @@ poisson_boltzmann::write_potential_on_surface (ray_cache_t & ray_cache)
     }
   }
 
-  auto gather_and_write = [&] (const std::string& filename,
+  auto write_lines = [&] (const std::string& filename,
   const std::vector<std::string>& local_lines) {
-    if (rank == 0) {
-      std::ofstream ofs (filename);
+    std::ofstream ofs (filename);
 
-      for (const auto& line : local_lines)
-        ofs << line << "\n";
+    for (const auto& line : local_lines)
+      ofs << line << "\n";
 
-      for (int r = 1; r < size; ++r) {
-        int n_lines;
-        MPI_Recv (&n_lines, 1, MPI_INT, r, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
-
-        for (int i = 0; i < n_lines; ++i) {
-          char buf[512];
-          MPI_Recv (buf, 512, MPI_CHAR, r, 1, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
-          ofs << buf << "\n";
-        }
-      }
-
-      ofs.close();
-    } else {
-      int n_lines = static_cast<int> (local_lines.size());
-      MPI_Send (&n_lines, 1, MPI_INT, 0, 0, MPI_COMM_WORLD);
-
-      for (const auto& line : local_lines) {
-        MPI_Send (line.c_str(), static_cast<int> (line.size()) + 1,
-                  MPI_CHAR, 0, 1, MPI_COMM_WORLD);
-      }
-    }
+    ofs.close();
   };
 
-  gather_and_write ("phi_nodes.txt", phi_nodes_local);
-  gather_and_write ("phi_surf.txt", phi_surf_local);
-  // Close files
-  // phi_nodes_txt.close();
-  // phi_surf_txt.close();
-  // std::fclose(phi_nod_delphi);
-  // std::fclose(phi_sup_delphi);
+  write_lines ("phi_nodes.txt", phi_nodes_local);
+  write_lines ("phi_surf.txt", phi_surf_local);
 }
 
 
@@ -3879,64 +3415,6 @@ poisson_boltzmann::analytic_solution (double x, double y, double z)
 }
 
 
-
-void
-poisson_boltzmann::analitic_potential ()
-{
-  double eps_out = 4.0*pi*e_0*e_out*kb*T*Angs/ (e*e); //adim e_out
-  double eps_in = 4.0*pi*e_0*e_in*kb*T*Angs/ (e*e); //adim e_in
-  double C_0 = 1.0e3*N_av*ionic_strength; //Bulk concentration of monovalent species
-  double k2 = 2.0*C_0*Angs*Angs*e*e/ (e_0*e_out*kb*T);
-  double k = std::sqrt (k2);
-  double rs = 2.0;
-  double pippo_out = eps_out* (1.0+k*rs);
-  double pippo_in = eps_in*rs;
-  double dist= 0.0;
-
-
-  distributed_vector phi_an (tmsh.num_owned_nodes (), mpicomm);
-  // distributed_vector field_an (tmsh.num_owned_nodes (), mpicomm);
-  bim3a_solution_with_ghosts (tmsh, phi_an, replace_op);
-  // bim3a_solution_with_ghosts (tmsh, field_an, replace_op);
-
-  for (auto quadrant = this->tmsh.begin_quadrant_sweep ();
-       quadrant != this->tmsh.end_quadrant_sweep ();
-       ++quadrant) {
-    for (const NS::Atom& i : atoms) {
-      if (std::fabs (i.charge) > std::numeric_limits<double>::epsilon ()) {
-        for (int ii = 0; ii < 8; ++ii) {
-          if (! quadrant->is_hanging (ii)) {
-            dist = std::hypot ( (i.pos[0] - quadrant->p (0,ii)),
-                                (i.pos[1] - quadrant->p (1,ii)),
-                                (i.pos[2] - quadrant->p (2,ii)));
-
-            if (dist <= rs) {
-              phi_an[quadrant->gt (ii)] = 1.0/ (pippo_out*rs) +
-                                          i.charge* (rs-dist)/ (pippo_in*dist);
-              // field_an[quadrant->gt (ii)] = (1.0 + (10.0-dist)/dist)*
-              // i.charge/(pippo_in*dist);
-            } else
-              phi_an[quadrant->gt (ii)] = i.charge*exp (k* (rs-dist))/ (dist*pippo_out);
-
-            // field_an[quadrant->gt (ii)] = phi_an[quadrant->gt (ii)]*(k +1.0/dist);
-          }
-
-          // else{
-          // for (int jj = 0; jj < quadrant->num_parents (ii); ++jj){
-          // phi_an[quadrant->gparent (jj, ii)] += 0.0;
-          // field_an[quadrant->gparent (jj, ii)] += 0.0;
-          // }
-          // }
-        }
-      }
-    }
-  }
-
-  phi_an.assemble (replace_op);
-  tmsh.octbin_export ("phi_an_0", phi_an);
-  // field_an.assemble (replace_op);
-  // tmsh.octbin_export ("field_an_0", field_an);
-}
 
 bool
 poisson_boltzmann::controlla_coordinate (int i, const p8est_quadrant_t *quadrant)

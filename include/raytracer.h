@@ -24,7 +24,7 @@
 #include <set>
 #include <vector>
 #include <array>
-#include <mpi.h>
+#include <memory>
 #include <nanoshaper.h>
 // #include <raytracer_datatype.h>
 

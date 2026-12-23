@@ -23,8 +23,8 @@
 #include <bim_timing.h>
 #include <tmesh_3d.h>
 
-#define TIC() MPI_Barrier (MPI_COMM_WORLD); if (rank == 0) { tic (); }
-#define TOC(S) MPI_Barrier (MPI_COMM_WORLD); if (rank == 0) { toc (S); }
+#define TIC() { tic (); }
+#define TOC(S) { toc (S); }
 #include <cmath>
 
 const double p4esttol = 1 / std::pow (2, P8EST_QMAXLEVEL);
@@ -136,7 +136,6 @@ struct
   std::string linear_solver_name;
   std::string linear_solver_options;
 
-  MPI_Comm mpicomm;
   tmesh_3d tmsh;
 
   std::string optionsfilename;
@@ -498,8 +497,7 @@ struct
   poisson_boltzmann (int maxlevel_ = 9, int minlevel_ = 3, int unilevel_ = 5, int mesh_shape_ = 1,
                      int bc_ = 1, int linearized_ = 1,
                      double e_in_ = 2.0, double e_out_ = 80.0, double ionic_strength_ = 0.145,
-                     std::string linear_solver_name_ = "mumps", std::string linear_solver_options_ = "",
-                     MPI_Comm mpicomm_ = MPI_COMM_WORLD)
+                     std::string linear_solver_name_ = "lis", std::string linear_solver_options_ = "")
     : maxlevel (maxlevel_),
       minlevel (minlevel_),
       unilevel (unilevel_),
@@ -511,8 +509,7 @@ struct
       ionic_strength (ionic_strength_),
       linear_solver_name (linear_solver_name_),
       linear_solver_options (linear_solver_options_),
-      mpicomm (mpicomm_),
-      tmsh (mpicomm)
+      tmsh ()
   { };
 
   double
@@ -626,9 +623,6 @@ struct
   read_atoms_from_class ();
 
   void
-  broadcast_vectors ();
-
-  void
   write_atoms_to_pqr (std::basic_ostream<char> &outputfile);
 
   friend std::basic_istream<char>&
@@ -709,19 +703,7 @@ struct
   create_markers (ray_cache_t & ray_cache);
 
   void
-  export_tmesh (ray_cache_t & ray_cache);
-
-  void
-  export_potential_map (ray_cache_t & ray_cache);
-
-  void
-  export_marked_tmesh ();
-
-  void
   export_p4est ();
-
-  void
-  mumps_compute_electric_potential (ray_cache_t & ray_cache);
 
   void
   lis_compute_electric_potential (ray_cache_t & ray_cache);
@@ -755,9 +737,6 @@ struct
 
   double
   analytic_solution (double x, double y, double z);
-
-  void
-  analitic_potential ();
 
   void
   abs_value_field (distributed_vector &phi);

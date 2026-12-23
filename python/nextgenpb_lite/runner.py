@@ -1,0 +1,180 @@
+"""Python wrapper API for invoking ngpb-lite and parsing its outputs."""
+
+from __future__ import annotations
+
+import os
+import re
+import subprocess
+import tempfile
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Sequence
+
+from ._cli import get_binary_path
+from .options import PBOptions
+
+_FLOAT = r"[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?"
+
+_PATTERNS: dict[str, tuple[re.Pattern[str], type]] = {
+    "num_atoms": (re.compile(r"Number of atoms\s*:\s*(\d+)"), int),
+    "num_nodes": (re.compile(r"\[Global\]\s*Total nodes\s*:.*?(\d+)\s*$", re.MULTILINE), int),
+    "num_quadrants": (re.compile(r"\[Global\]\s*Total quadrants\s*:\s*(\d+)"), int),
+    "net_charge": (re.compile(rf"Net charge \[e\]:\s*({_FLOAT})"), float),
+    "flux_charge": (re.compile(rf"Flux charge \[e\]:\s*({_FLOAT})"), float),
+    "polarization_energy": (
+        re.compile(rf"Polarization energy \[kT\]:\s*({_FLOAT})"),
+        float,
+    ),
+    "direct_ionic_energy": (
+        re.compile(rf"Direct ionic energy \[kT\]:\s*({_FLOAT})"),
+        float,
+    ),
+    "coulombic_energy": (
+        re.compile(rf"Coulombic energy \[kT\]:\s*({_FLOAT})"),
+        float,
+    ),
+    "total_electrostatic_energy": (
+        re.compile(rf"Sum of electrostatic energy contributions \[kT\]:\s*({_FLOAT})"),
+        float,
+    ),
+}
+
+_TIMING_RE = re.compile(
+    rf"^Event:\s*(.+?),\s*total hits:\s*\d+,\s*total time:\s*({_FLOAT})\s*s\.",
+    re.MULTILINE,
+)
+
+_KNOWN_OUTPUT_FILES: dict[str, str] = {
+    "potential_map": "potential_map_0000.vtu",
+    "potential_map_pvtu": "total_potential_map.pvtu",
+    "eps_map": "eps_map_0000.vtu",
+    "eps_map_pvtu": "total_eps_map.pvtu",
+    "phi_on_atoms": "phi_on_atoms.txt",
+    "phi_nodes": "phi_nodes.txt",
+    "phi_surf": "phi_surf.txt",
+}
+
+
+@dataclass
+class PBResult:
+    """Structured result returned by :func:`nextgenpb_lite.run`."""
+
+    returncode: int
+    stdout: str
+    stderr: str
+    workdir: Path
+    num_atoms: int | None = None
+    num_nodes: int | None = None
+    num_quadrants: int | None = None
+    net_charge: float | None = None
+    flux_charge: float | None = None
+    polarization_energy: float | None = None
+    direct_ionic_energy: float | None = None
+    coulombic_energy: float | None = None
+    total_electrostatic_energy: float | None = None
+    timings: dict[str, float] = field(default_factory=dict)
+    output_files: dict[str, Path] = field(default_factory=dict)
+
+
+def parse_output(stdout: str) -> dict[str, Any]:
+    """Parse metrics, energies, and timings from ``ngpb-lite`` stdout."""
+    parsed: dict[str, Any] = {}
+    for key, (pattern, caster) in _PATTERNS.items():
+        match = pattern.search(stdout)
+        if match is not None:
+            parsed[key] = caster(match.group(1))
+
+    timings: dict[str, float] = {}
+    for match in _TIMING_RE.finditer(stdout):
+        timings[match.group(1).strip()] = float(match.group(2))
+    parsed["timings"] = timings
+    return parsed
+
+
+def run(
+    pqr_file: str | Path | None = None,
+    *,
+    prm_file: str | Path | None = None,
+    options: PBOptions | None = None,
+    workdir: str | Path | None = None,
+    omp_num_threads: int | None = None,
+    check: bool = True,
+    timeout: float | None = None,
+    extra_args: Sequence[str] | None = None,
+) -> PBResult:
+    """Run ``ngpb-lite`` and return a parsed :class:`PBResult`.
+
+    Provide either ``prm_file`` (path to an existing ``.prm`` file) or ``options``
+    (:class:`PBOptions`). If neither is given, default :class:`PBOptions` are used
+    and ``pqr_file`` must be provided.
+    """
+    if prm_file is not None and options is not None:
+        raise ValueError("Specify either 'prm_file' or 'options', not both.")
+    if prm_file is None and pqr_file is None and (options is None or not options.filename):
+        raise ValueError("Provide 'pqr_file', 'prm_file', or 'options' with 'filename'.")
+
+    if workdir is None:
+        run_dir = Path(tempfile.mkdtemp(prefix="ngpb_lite_"))
+    else:
+        run_dir = Path(workdir).resolve()
+        run_dir.mkdir(parents=True, exist_ok=True)
+
+    resolved_pqr = Path(pqr_file).resolve() if pqr_file is not None else None
+
+    if prm_file is not None:
+        resolved_prm = Path(prm_file).resolve()
+    else:
+        opts = options if options is not None else PBOptions()
+        if resolved_pqr is not None and not opts.filename:
+            opts = PBOptions(**{**opts.__dict__, "filename": str(resolved_pqr)})
+        resolved_prm = opts.write(run_dir / "options.prm")
+
+    cmd: list[str] = [str(get_binary_path()), "--prmfile", str(resolved_prm)]
+    if resolved_pqr is not None:
+        cmd.extend(["--pqrfile", str(resolved_pqr)])
+    if extra_args:
+        cmd.extend(extra_args)
+
+    env = os.environ.copy()
+    if omp_num_threads is not None:
+        env["OMP_NUM_THREADS"] = str(omp_num_threads)
+
+    proc = subprocess.run(
+        cmd,
+        cwd=str(run_dir),
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+        check=False,
+    )
+
+    if check and proc.returncode != 0:
+        raise subprocess.CalledProcessError(
+            proc.returncode, cmd, output=proc.stdout, stderr=proc.stderr
+        )
+
+    parsed = parse_output(proc.stdout)
+    output_files = {
+        key: run_dir / fname
+        for key, fname in _KNOWN_OUTPUT_FILES.items()
+        if (run_dir / fname).is_file()
+    }
+
+    return PBResult(
+        returncode=proc.returncode,
+        stdout=proc.stdout,
+        stderr=proc.stderr,
+        workdir=run_dir,
+        num_atoms=parsed.get("num_atoms"),
+        num_nodes=parsed.get("num_nodes"),
+        num_quadrants=parsed.get("num_quadrants"),
+        net_charge=parsed.get("net_charge"),
+        flux_charge=parsed.get("flux_charge"),
+        polarization_energy=parsed.get("polarization_energy"),
+        direct_ionic_energy=parsed.get("direct_ionic_energy"),
+        coulombic_energy=parsed.get("coulombic_energy"),
+        total_electrostatic_energy=parsed.get("total_electrostatic_energy"),
+        timings=parsed.get("timings", {}),
+        output_files=output_files,
+    )

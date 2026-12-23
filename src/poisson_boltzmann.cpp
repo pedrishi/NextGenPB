@@ -17,7 +17,7 @@
  *  along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
-#include <mpi.h>
+#include <lis.h>
 
 #include "pb_class.h"
 #include "readpdb.h"
@@ -58,26 +58,19 @@ save_ray_cache (nlohmann::json& j, const std::map<std::array<double, 2>, crossin
 int
 main (int argc, char **argv)
 {
-
-  MPI_Init (&argc, &argv);
-
-  // int recursive, partforcoarsen, balance;
-  MPI_Comm mpicomm = MPI_COMM_WORLD;
-  int rank, size;
-  tmesh_3d tmsh;
-
-  MPI_Comm_rank (mpicomm, &rank);
-  MPI_Comm_size (mpicomm, &size);
+  lis_initialize (&argc, &argv);
 
   poisson_boltzmann pb;
   ray_cache_t ray_cache;
 
   pb_global = (void *) (&pb);
 
-  if (pb.parse_options (argc, argv))
+  if (pb.parse_options (argc, argv)) {
+    lis_finalize ();
     return 1;
+  }
 
-  if (rank == 0) {
+  {
     std::ifstream inputfile (pb.pqrfilename);
 
     if (pb.filetype == "pdb") {
@@ -97,45 +90,22 @@ main (int argc, char **argv)
     pb.read_atoms_from_class ();
   }
 
-  MPI_Barrier (mpicomm);
-
-  if (size > 1) {
-    pb.broadcast_vectors ();
-  }
-
-  // if (rank == 0) {
-  // std::cout << "Atom : " << std::endl;
-  // pb.write_atoms_to_pqr (std::cout);
-  // pb.print_options ();
-  // }
-
-  MPI_Barrier (mpicomm);
-
-  // TIC ();
-  // pb.create_mesh_ns ();
   pb.create_mesh ();
-  // TOC ("create_mesh");
 
   std::vector<double> ().swap (pb.r_atoms);
 
   TIC ();
 
-  if (rank == 0) {
-    std::cout << "\n=== [ Building Surface with NanoShaper ] ===\n";
-    ray_cache.init_analytical_surf_ns (pb.atoms, pb.surf_type, pb.surf_param, pb.stern_layer, pb.num_threads, pb.l_cr, pb.r_cr, pb.scale);
-    std::vector<NS::Atom> ().swap (pb.atoms);
-    std::cout << "\n============================================\n";
-  }
+  std::cout << "\n=== [ Building Surface with NanoShaper ] ===\n";
+  ray_cache.init_analytical_surf_ns (pb.atoms, pb.surf_type, pb.surf_param, pb.stern_layer, pb.num_threads, pb.l_cr, pb.r_cr, pb.scale);
+  std::vector<NS::Atom> ().swap (pb.atoms);
+  std::cout << "\n============================================\n";
 
   TOC ("Building Surface with NanoShaper");
 
-  MPI_Barrier (mpicomm);
-
   TIC ();
 
-  if (rank == 0) {
-    std::cout << "\n============ [ Building Grid ] =============\n";
-  }
+  std::cout << "\n============ [ Building Grid ] =============\n";
 
   // Initialize the mesh depending on the settings
   if (pb.mesh_shape == 0 || pb.refine_box == 1 || pb.mesh_shape == 4) {
@@ -146,39 +116,11 @@ main (int argc, char **argv)
     pb.init_tmesh();
   }
 
-  int local_nodes = pb.tmsh.num_local_nodes();
-  int local_quads = pb.tmsh.num_local_quadrants();
-
-  std::vector<int> all_nodes, all_quads;
-
-  if (rank == 0) {
-    all_nodes.resize (size);
-    all_quads.resize (size);
-  }
-
-  MPI_Gather (&local_nodes, 1, MPI_INT,
-              all_nodes.data(), 1, MPI_INT,
-              0, mpicomm);
-
-  MPI_Gather (&local_quads, 1, MPI_INT,
-              all_quads.data(), 1, MPI_INT,
-              0, mpicomm);
-
-  if (rank == 0) {
-    for (int r = 0; r < size; ++r) {
-      std::cout << "  [Rank " << r << "] Local nodes     : " << all_nodes[r] << '\n';
-      std::cout << "  [Rank " << r << "] Local quadrants : " << all_quads[r] << '\n';
-    }
-
-    std::cout << "  [Global] Total nodes     : " << pb.tmsh.num_global_nodes() << '\n';
-    std::cout << "  [Global] Total quadrants : " << pb.tmsh.num_global_quadrants() << '\n';
-    std::cout << "============================================\n";
-  }
+  std::cout << "  [Global] Total nodes     : " << pb.tmsh.num_global_nodes() << '\n';
+  std::cout << "  [Global] Total quadrants : " << pb.tmsh.num_global_quadrants() << '\n';
+  std::cout << "============================================\n";
 
   TOC ("Building Grid");
-
-
-
 
   if (pb.loc_refinement == 1 || pb.mesh_shape == 4) {
     TIC ();
@@ -186,54 +128,40 @@ main (int argc, char **argv)
     TOC ("refine the box");
   }
 
-
-
   TIC ();
 
-  if (rank == 0) {
-    std::cout << "\n========= [ Building Epsilon Map ] =========\n";
-  }
+  std::cout << "\n========= [ Building Epsilon Map ] =========\n";
 
   pb.create_markers (ray_cache);
 
-  if (rank == 0)
-    std::cout << "============================================\n";
+  std::cout << "============================================\n";
 
   TOC ("create element markers");
 
-
-
-  if ( rank == 0) ray_cache.ns->clean();
+  ray_cache.ns->clean();
 
   TIC ();
 
-  if (pb.linear_solver_name == "mumps") {
-    if (rank == 0)
-      std::cout << "\n== [ Starting numerical solution using MUMPS ] ==\n";
+  if (pb.linear_solver_name == "lis") {
+    std::cout << "\n== [ Starting numerical solution using LIS ] ==\n";
+    std::cout << "Selected BCs          : ";
 
-    pb.mumps_compute_electric_potential (ray_cache);
-  } else if (pb.linear_solver_name == "lis") {
-    if (rank == 0) {
-      std::cout << "\n== [ Starting numerical solution using LIS ] ==\n";
-      std::cout << "Selected BCs          : ";
-
-      if (pb.bc ==1)
-        std::cout << "Null";
-      else if (pb.bc ==2)
-        std::cout << "Coulombic";
-      else
-        std::cout << "Neumann";
-
-    }
+    if (pb.bc == 1)
+      std::cout << "Null";
+    else if (pb.bc == 2)
+      std::cout << "Coulombic";
+    else
+      std::cout << "Neumann";
 
     pb.lis_compute_electric_potential (ray_cache);
   } else {
-    std::cerr << "Invalid linear solver selected" << std::endl;
+    std::cerr << "Invalid linear solver selected: '" << pb.linear_solver_name
+              << "'. NextGenPB Lite supports only 'lis'." << std::endl;
+    lis_finalize ();
     return 1;
   }
 
-  if (rank == 0)
-    std::cout << "============================================\n";
+  std::cout << "============================================\n";
 
   TOC ("Compute numerical solution");
 
@@ -260,19 +188,7 @@ main (int argc, char **argv)
     TOC ("Write potential on the surface")
   }
 
-  if (pb.map_type == "oct") {
-    if (pb.potential_map == 1) {
-      TIC ();
-      pb.export_potential_map (ray_cache);
-      TOC ("export potential map");
-    }
-
-    if (pb.eps_map == 1) {
-      TIC ();
-      pb.export_tmesh (ray_cache);
-      TOC ("export epsilon map");
-    }
-  } else if (pb.map_type == "vtu") {
+  if (pb.map_type == "vtu") {
     std::vector<std::string> fieldNames;
     std::vector<std::string> baseNames;
     VTKWriter vtk ("");
@@ -283,7 +199,7 @@ main (int argc, char **argv)
       std::string basename = "potential_map";
       fieldNames.push_back (fieldname);
       baseNames.push_back (basename);
-      vtk.setBaseName (basename, rank);
+      vtk.setBaseName (basename, 0);
       vtk.writeFieldVtuBinary (pb.tmsh, *pb.phi, fieldname);
       TOC ("export potential map new");
     }
@@ -294,60 +210,22 @@ main (int argc, char **argv)
       std::string basename = "eps_map";
       fieldNames.push_back (fieldname);
       baseNames.push_back (basename);
-      vtk.setBaseName (basename, rank);
+      vtk.setBaseName (basename, 0);
       vtk.writeFieldVtuBinary (pb.tmsh, *pb.epsilon_nodes, fieldname);
       TOC ("export epsilon map new");
     }
 
-    MPI_Barrier (mpicomm);
-
-    if (rank == 0)
-      if (pb.potential_map == 1 || pb.eps_map == 1)
-        vtk.createPvtuFile (fieldNames, baseNames, size);
-  } else
-    std::cout << "\n Wrong type of map output! "<<std::endl;
-
-
-
-  if (rank == 0) {
-    std::cout<<std::endl;
-    print_timing_report ();
-
-    // if (pb.surf_type != 2)
-    // {
-    // //Save ray_cache:
-    // for (int i = 0; i < 3; ++i)
-    // {
-    // // std::cout << "Direzione: "<< i <<std::endl;
-    // // std::cout << std::endl;
-
-    // nlohmann::json j;
-    // save_ray_cache (j, ray_cache.rays[i]);
-
-    // // std::cout << "Count cached rays: " << ray_cache.count_cache_dir[i] << std::endl;
-    // // std::cout << "Count new rays: " << ray_cache.count_new_dir[i] << std::endl;
-    // // std::cout << std::endl;
-    // std::ofstream ray_cached_file;
-    // std::string filename = "ray_cache_";
-    // std::string extension = ".json";
-    // filename += std::to_string(i);
-    // filename += extension;
-    // ray_cached_file.open (filename.c_str ());
-
-    // if (ray_cached_file.is_open ())
-    // ray_cached_file << j;
-
-    // ray_cached_file.close ();
-
-    // //Alternative way to save results:
-    // print_map (ray_cache.rays);
-    // }
-    // }
+    if (pb.potential_map == 1 || pb.eps_map == 1)
+      vtk.createPvtuFile (fieldNames, baseNames, 1);
+  } else if (pb.potential_map == 1 || pb.eps_map == 1) {
+    std::cerr << "\nUnsupported map_type '" << pb.map_type
+              << "'. NextGenPB Lite supports only 'vtu'." << std::endl;
   }
 
-  MPI_Barrier (mpicomm);
+  std::cout << std::endl;
+  print_timing_report ();
 
-  MPI_Finalize ();
+  lis_finalize ();
 
   return 0;
 

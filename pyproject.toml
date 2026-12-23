@@ -1,0 +1,56 @@
+[build-system]
+requires = ["scikit-build-core>=0.10"]
+build-backend = "scikit_build_core.build"
+
+[project]
+name = "nextgenpb-lite"
+version = "1.0.0"
+description = "NextGenPB Lite: pip-installable linearized Poisson-Boltzmann solver without MPI, MUMPS, or Octave"
+readme = "README.md"
+license = { text = "GPL-3.0-or-later" }
+requires-python = ">=3.9"
+authors = [
+  { name = "Vincenzo Di Florio" },
+  { name = "Carlo de Falco" },
+  { name = "Martina Politi" },
+]
+keywords = ["poisson-boltzmann", "electrostatics", "biophysics", "octree", "p4est", "nanoshaper"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Intended Audience :: Science/Research",
+  "License :: OSI Approved :: GNU General Public License v3 or later (GPLv3+)",
+  "Operating System :: POSIX :: Linux",
+  "Programming Language :: C++",
+  "Programming Language :: Python :: 3",
+  "Topic :: Scientific/Engineering :: Bio-Informatics",
+  "Topic :: Scientific/Engineering :: Chemistry",
+  "Topic :: Scientific/Engineering :: Physics",
+]
+
+[project.optional-dependencies]
+vtu = ["numpy", "vtk"]
+dev = ["pytest"]
+
+[project.scripts]
+ngpb-lite = "nextgenpb_lite._cli:main"
+
+[tool.scikit-build]
+minimum-version = "build-system.requires"
+cmake.build-type = "Release"
+wheel.packages = ["python/nextgenpb_lite"]
+sdist.include = [
+  "CMakeLists.txt",
+  "COPYING",
+  "CITATION",
+  "README.md",
+  "include/*",
+  "src/*.cpp",
+  "addons/*",
+  "third_party/bimpp_lite/*",
+  "python/nextgenpb_lite/*",
+]
+sdist.exclude = [
+  "docs/**",
+  "_build_test/**",
+  ".venv/**",
+]
