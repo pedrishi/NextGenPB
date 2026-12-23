@@ -2,6 +2,7 @@
   \brief Interface for p8est library
 */
 
+#include <algorithm>
 #include <array>
 #include <iostream>
 

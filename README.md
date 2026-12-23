@@ -27,9 +27,26 @@ on a rectangular domain.
 # Installation
 --------------
 
-### System Prerequisites (Ubuntu / Debian)
+### Option 1: Pixi (No `sudo` / `apt` Required)
 
-Building from source requires a C/C++17 toolchain, CMake, zlib, and NanoShaper's C++ dependencies (CGAL, Boost, GMP, MPFR, TBB):
+All C/C++ build and runtime dependencies (`cmake`, `ninja`, `cgal-cpp`, `libboost-devel`, `gmp`, `mpfr`, `tbb-devel`, `zlib`, compilers) are declared in [pyproject.toml](./pyproject.toml) from `conda-forge`:
+
+```bash
+pixi install
+pixi run ngpb-lite --prmfile data/options.prm --pqrfile data/UNITSPHERE.pqr
+```
+
+To run the test suite inside Pixi:
+
+```bash
+pixi run -e dev test
+```
+
+### Option 2: System Packages + `pip install`
+
+#### System Prerequisites (Ubuntu / Debian)
+
+Building from source outside Pixi requires a C/C++17 toolchain, CMake, zlib, and NanoShaper's C++ dependencies (CGAL, Boost, GMP, MPFR, TBB):
 
 ```bash
 sudo apt-get install -y \
@@ -40,7 +57,7 @@ sudo apt-get install -y \
 
 `p4est` (built with `--disable-mpi`), `LIS` (built without MPI), and `NanoShaper` are downloaded and compiled automatically during `pip install`.
 
-### Pip Install
+#### Pip Install
 
 ```bash
 pip install .

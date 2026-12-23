@@ -53,4 +53,44 @@ sdist.exclude = [
   "docs/**",
   "_build_test/**",
   ".venv/**",
+  ".pixi/**",
 ]
+
+[tool.pixi.workspace]
+channels = ["conda-forge"]
+platforms = ["linux-64"]
+
+[tool.pixi.dependencies]
+python = ">=3.10,<3.14"
+pip = "*"
+c-compiler = "*"
+cxx-compiler = "*"
+cmake = "*"
+ninja = "*"
+make = "*"
+zlib = "*"
+cgal-cpp = "*"
+libboost-devel = "*"
+gmp = "*"
+mpfr = "*"
+tbb-devel = "*"
+scikit-build-core = ">=0.10"
+
+[tool.pixi.pypi-dependencies]
+nextgenpb-lite = { path = ".", editable = false }
+
+[tool.pixi.pypi-options]
+no-build-isolation = ["nextgenpb-lite"]
+
+[tool.pixi.feature.dev.dependencies]
+pytest = "*"
+
+[tool.pixi.environments]
+default = { solve-group = "default" }
+dev = { features = ["dev"], solve-group = "default" }
+
+[tool.pixi.tasks]
+ngpb-lite = "ngpb-lite"
+
+[tool.pixi.feature.dev.tasks]
+test = "pytest -v tests/test_nextgenpb_lite.py"

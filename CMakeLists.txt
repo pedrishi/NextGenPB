@@ -6,6 +6,12 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+# Preserve RPATHs to linked libraries (e.g. inside a Pixi/Conda prefix) on install
+set(CMAKE_INSTALL_RPATH_USE_LINK_PATH TRUE)
+if(DEFINED ENV{CONDA_PREFIX})
+  list(APPEND CMAKE_INSTALL_RPATH "$ENV{CONDA_PREFIX}/lib")
+endif()
+
 if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
 endif()
@@ -29,7 +35,10 @@ find_package(Threads REQUIRED)
 find_package(ZLIB REQUIRED)
 find_package(CGAL REQUIRED)
 find_package(TBB REQUIRED)
-find_package(Boost REQUIRED COMPONENTS thread system filesystem)
+if(POLICY CMP0167)
+  cmake_policy(SET CMP0167 NEW)
+endif()
+find_package(Boost REQUIRED COMPONENTS thread filesystem OPTIONAL_COMPONENTS system)
 
 set(NGPB_USE_OPENMP OFF)
 if(NGPB_ENABLE_OPENMP)
@@ -63,6 +72,23 @@ else()
   set(SC_LIB "${P4EST_INSTALL_DIR}/lib/libsc.a")
   file(MAKE_DIRECTORY "${P4EST_INCLUDE_DIR}")
 
+  set(P4EST_CPPFLAGS "$ENV{CPPFLAGS}")
+  set(P4EST_LDFLAGS "$ENV{LDFLAGS}")
+  if(DEFINED ENV{CONDA_PREFIX})
+    set(P4EST_CPPFLAGS "-I$ENV{CONDA_PREFIX}/include ${P4EST_CPPFLAGS}")
+    set(P4EST_LDFLAGS "-L$ENV{CONDA_PREFIX}/lib -Wl,-rpath,$ENV{CONDA_PREFIX}/lib ${P4EST_LDFLAGS}")
+  else()
+    if(ZLIB_INCLUDE_DIRS AND NOT ZLIB_INCLUDE_DIRS STREQUAL "/usr/include")
+      set(P4EST_CPPFLAGS "-I${ZLIB_INCLUDE_DIRS} ${P4EST_CPPFLAGS}")
+    endif()
+    if(ZLIB_LIBRARIES)
+      get_filename_component(_ZLIB_LIB_DIR "${ZLIB_LIBRARIES}" DIRECTORY)
+      if(_ZLIB_LIB_DIR AND NOT _ZLIB_LIB_DIR STREQUAL "/usr/lib" AND NOT _ZLIB_LIB_DIR STREQUAL "/usr/lib/x86_64-linux-gnu")
+        set(P4EST_LDFLAGS "-L${_ZLIB_LIB_DIR} -Wl,-rpath,${_ZLIB_LIB_DIR} ${P4EST_LDFLAGS}")
+      endif()
+    endif()
+  endif()
+
   ExternalProject_Add(p4est_ep
     URL "https://github.com/cburstedde/p4est/releases/download/v2.8.6/p4est-2.8.6.tar.gz"
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE
@@ -76,6 +102,9 @@ else()
       --without-lapack
       "CC=${CMAKE_C_COMPILER}"
       "CFLAGS=-O2 -fPIC"
+      "CPPFLAGS=${P4EST_CPPFLAGS}"
+      "LDFLAGS=${P4EST_LDFLAGS}"
+      "LIBS=-lm"
     BUILD_COMMAND make -j${NPROC}
     INSTALL_COMMAND make install
     BUILD_BYPRODUCTS "${P4EST_LIB}" "${SC_LIB}"
@@ -185,10 +214,12 @@ target_compile_definitions(NanoShaper PUBLIC
 target_link_libraries(NanoShaper PUBLIC
   CGAL::CGAL
   Boost::thread
-  Boost::system
   Boost::filesystem
   Threads::Threads
 )
+if(TARGET Boost::system)
+  target_link_libraries(NanoShaper PUBLIC Boost::system)
+endif()
 include(CGAL_TBB_support)
 if(TARGET CGAL::TBB_support)
   target_link_libraries(NanoShaper PUBLIC CGAL::TBB_support)
