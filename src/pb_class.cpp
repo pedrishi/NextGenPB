@@ -1322,8 +1322,13 @@ poisson_boltzmann::init_tmesh_with_refine_scale ()
   };
 
   for (auto i = 0; i < scale_level; ++i) {
+    const auto quadrants_before = tmsh.num_global_quadrants ();
     tmsh.set_refine_marker (refinement);
     tmsh.refine (0, 1);
+
+    // a pass that refines nothing leaves the mesh unchanged, as will the next ones
+    if (tmsh.num_global_quadrants () == quadrants_before)
+      break;
   }
 }
 
@@ -1374,8 +1379,13 @@ poisson_boltzmann::init_tmesh_with_refine_box_scale ()
   };
 
   for (auto i = 0; i < scale_level; ++i) {
+    const auto quadrants_before = tmsh.num_global_quadrants ();
     tmsh.set_refine_marker (refinement);
     tmsh.refine (0, 1);
+
+    // a pass that refines nothing leaves the mesh unchanged, as will the next ones
+    if (tmsh.num_global_quadrants () == quadrants_before)
+      break;
   }
 }
 
